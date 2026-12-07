@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<!--
+  Granulat — générateur de carreaux granulaires 150 × 150 mm et de compositions
+  Structure : la scène occupe toute la fenêtre ; les commandes flottent
+  par-dessus (barre d'outils en haut, réglages à droite, mesures en bas).
+  Deux vues : « Carreau » (le carreau sélectionné, en grand) et
+  « Composition » (la surface entière, de 1 × 1 à 50 × 50 carreaux).
+-->
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>GRÈS ÉMAILLÉ V2 (multicouleurs)</title>
+<link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+
+<!-- Scène -->
+<main id="stage" aria-label="Aperçu">
+  <div class="tile-holder" id="single"><canvas id="tile" aria-label="Aperçu du carreau"></canvas></div>
+  <div class="tile-holder" id="batchView" hidden><div class="grid" id="grid"></div></div>
+  <div class="comp-holder" id="compView" hidden><canvas id="compCanvas" tabindex="0" aria-label="Composition : cliquez un carreau pour le sélectionner, glissez-le pour l’échanger avec un autre, double-cliquez pour l’ouvrir"></canvas></div>
+</main>
+
+<!-- Barre d'outils -->
+<header class="hud hud-top">
+  <h1>Granulat v2</h1>
+  <div class="seg view-switch" role="tablist" aria-label="Vue">
+    <button role="tab" data-view="tile" id="tabTile">Carreau</button>
+    <button role="tab" data-view="comp" id="tabComp">Composition</button>
+  </div>
+  <div class="toolbar" id="toolsTile">
+    <button class="btn primary" id="btnVariant" title="Nouvelle graine pour ce carreau, mêmes réglages (touche N)">Nouvelle variante</button>
+    <label class="sr" for="batchSize">Taille du lot</label>
+    <select class="btn" id="batchSize">
+      <option value="4">Lot de 4</option>
+      <option value="9" selected>Lot de 9</option>
+      <option value="16">Lot de 16</option>
+    </select>
+    <button class="btn" id="btnBatch" title="Touche L">Générer un lot</button>
+    <button class="btn" id="btnBack" hidden>Revenir au carreau</button>
+    <button class="btn" id="btnExport">Exporter le SVG</button>
+    <button class="btn" id="btnExportBatch" hidden>Exporter le lot (.zip)</button>
+  </div>
+  <div class="toolbar" id="toolsComp" hidden>
+    <button class="btn primary" id="btnCompSeeds" title="Nouvelles graines pour tous les carreaux et pour les blobs">Nouvelles graines</button>
+    <button class="btn" id="btnExportPDF" title="Un plan de travail par carreau à l’ouverture dans Illustrator, couleurs en CMJN">Exporter la composition (.pdf)</button>
+    <button class="btn" id="btnExportComp" title="Toute la composition sur une seule planche">Planche unique (.svg)</button>
+    <button class="btn" id="btnExportTiles">Exporter les carreaux (.zip)</button>
+  </div>
+</header>
+
+<!-- Mesures et messages -->
+<footer class="hud hud-bottom">
+  <dl class="stats" id="statsTile">
+    <div id="stTileWrap"><dt>Carreau</dt><dd id="stTile">–</dd></div>
+    <div><dt>Graine</dt><dd><label class="sr" for="seed">Graine</label><input class="seed-input" id="seed" type="number" min="0" step="1"></dd></div>
+    <div><dt>Grains</dt><dd id="stCount">0</dd></div>
+    <div><dt>Couverture moyenne</dt><dd id="stCov">0 %</dd></div>
+    <div><dt>Diamètres</dt><dd id="stRange">–</dd></div>
+  </dl>
+  <dl class="stats" id="statsComp" hidden>
+    <div><dt>Carreaux</dt><dd id="stCompN">–</dd></div>
+    <div><dt>Format</dt><dd id="stCompSize">–</dd></div>
+    <div><dt>Sélection</dt><dd id="stCompSel">–</dd></div>
+  </dl>
+  <p id="status" role="status"></p>
+</footer>
+
+<!-- Panneau de réglages flottant -->
+<aside class="gui" id="panel" aria-label="Réglages">
+  <div class="gui-head">
+    <span>Réglages</span>
+    <button class="link" id="btnHide" title="Touche H">Masquer</button>
+  </div>
+  <div class="gui-body">
+    <details open><summary>Préréglages</summary>
+      <div class="sec">
+        <div class="preset-save">
+          <label class="sr" for="presetName">Nom du préréglage</label>
+          <input id="presetName" type="text" placeholder="Nom du préréglage" maxlength="60">
+          <button class="btn small" id="btnSavePreset">Mémoriser</button>
+        </div>
+        <p class="g-sub">Mémorise les réglages et la composition (pas l’image).</p>
+        <ul class="presets" id="presetList"></ul>
+        <div class="row">
+          <button class="btn small" id="btnExportPresets">Exporter .json</button>
+          <span class="btn small filebtn">Importer .json<input type="file" id="importFile" accept=".json,application/json" aria-label="Importer des préréglages"></span>
+          <button class="btn small" id="btnSetDefaults" title="Les réglages actuels seront chargés à chaque ouverture">Définir comme valeurs par défaut</button>
+        </div>
+        <button class="link" id="btnFactory">Rétablir les valeurs d’origine</button>
+      </div>
+    </details>
+    <details open><summary>Composition</summary>
+      <div class="sec">
+        <div id="secComp"></div>
+        <div class="g-row g-select">
+          <label for="noiseScope">Portée des blobs</label>
+          <select id="noiseScope"><option value="tile">Chaque carreau</option><option value="comp">Toute la composition</option></select>
+        </div>
+        <div class="g-row g-select">
+          <label for="gradScope">Portée du dégradé</label>
+          <select id="gradScope"><option value="tile">Chaque carreau</option><option value="comp">Toute la composition</option></select>
+        </div>
+        <div class="sel-box">
+          <div class="sel-head"><span>Carreau sélectionné</span><strong id="selLabel">–</strong></div>
+          <div class="g-row g-select">
+            <label for="tilePreset">Préréglage</label>
+            <select id="tilePreset"></select>
+          </div>
+          <div class="row">
+            <button class="btn small" id="btnRotL" title="Quart de tour à gauche (Maj + R)" aria-label="Tourner à gauche">↺</button>
+            <button class="btn small" id="btnRotR" title="Quart de tour à droite (R)" aria-label="Tourner à droite">↻</button>
+            <button class="btn small" id="btnTileSeed" title="Touche N">Nouvelle graine</button>
+            <button class="btn small" id="btnOpenTile" title="Entrée, ou double-clic">Ouvrir</button>
+          </div>
+          <p class="g-sub">Glissez un carreau sur un autre pour les échanger.</p>
+        </div>
+        <div class="row">
+          <button class="btn small" id="btnRandRot">Rotations aléatoires</button>
+          <button class="btn small" id="btnRandLayout">Agencement aléatoire</button>
+          <button class="btn small" id="btnResetLayout">Agencement d’origine</button>
+        </div>
+      </div>
+    </details>
+    <details open><summary>Image de référence</summary>
+      <div class="sec">
+        <div class="row" style="margin-top:2px">
+          <span class="btn small filebtn">Importer une image<input type="file" id="imageFile" accept="image/*" aria-label="Importer une image de référence"></span>
+          <button class="btn small" id="btnImageRemove" hidden>Retirer</button>
+        </div>
+        <p class="g-sub" id="imageInfo">Aucune image. Importez un motif de référence : l’outil en déduit les encres, la densité, les blobs et les mélanges de couleurs, pour toute la composition.</p>
+        <div id="imageCtl" hidden>
+          <div class="ref-cmp">
+            <figure><canvas id="refOrig"></canvas><figcaption>Image</figcaption></figure>
+            <figure><canvas id="refModel"></canvas><figcaption id="refModelCap">Modèle</figcaption></figure>
+          </div>
+          <div class="g-row g-select">
+            <label>Encres</label>
+            <span></span>
+            <div class="seg small" id="refKSeg" style="grid-column:1/-1" role="group" aria-label="Nombre d’encres">
+              <button data-k="0" title="Le plus petit nombre d’encres qui reproduit bien l’image">Auto</button>
+              <button data-k="1">1</button><button data-k="2">2</button><button data-k="3">3</button><button data-k="4">4</button>
+            </div>
+          </div>
+          <p class="g-sub" id="refRatio"></p>
+          <button class="btn small" id="btnFitRatio">Ajuster les lignes au format de l’image</button>
+          <div class="g-row g-select">
+            <label for="imageMode">Densité</label>
+            <select id="imageMode"><option value="map">Carte continue</option><option value="tile">Une valeur par carreau</option></select>
+          </div>
+          <div id="secImageCtl"></div>
+          <label class="check"><input type="checkbox" id="imageShow"> Superposer l’image à la composition</label>
+        </div>
+      </div>
+    </details>
+    <details open><summary>Grains</summary><div class="sec" id="secGrains"></div></details>
+    <details open><summary>Répartition</summary>
+      <div class="sec">
+        <div id="secRep"></div>
+      </div>
+    </details>
+    <details open><summary>Dégradé</summary><div class="sec" id="secGrad"></div></details>
+    <details open><summary>Couleurs</summary>
+      <div class="sec">
+        <div class="seg" role="radiogroup" aria-label="Nombre de couleurs">
+          <label><input type="radio" name="ncol" value="1">1</label>
+          <label><input type="radio" name="ncol" value="2">2</label>
+          <label><input type="radio" name="ncol" value="3">3</label>
+          <label><input type="radio" name="ncol" value="4">4</label>
+        </div>
+        <div class="g-row g-select" id="modeWrap">
+          <label for="colorMode">Répartition</label>
+          <select id="colorMode">
+            <option value="random">Aléatoire</option>
+            <option value="size">Selon la taille</option>
+            <option value="zone">Par zones</option>
+            <option value="ref">Selon l’image</option>
+          </select>
+          <span class="g-sub" id="modeHint"></span>
+        </div>
+        <div id="blendWrap"></div>
+        <div id="colorRows"></div>
+      </div>
+    </details>
+    <details><summary>Carreau</summary>
+      <div class="sec">
+        <label class="check"><input type="checkbox" id="outline"> Contour des carreaux dans les exports</label>
+      </div>
+    </details>
+  </div>
+  <div class="gui-foot">
+    <kbd>N</kbd> graine <kbd>R</kbd> tourner <kbd>L</kbd> lot <kbd>H</kbd> masquer
+  </div>
+</aside>
+<button class="btn hud show-panel" id="btnShow" hidden>Réglages</button>
+
+<!-- Bibliothèque tierce : JSZip (archives .zip) -->
+<script src="js/vendor/jszip.min.js"></script>
+<!-- Modules de l'application, dans l'ordre de dépendance -->
+<script src="js/aleatoire.js"></script>
+<script src="js/parametres.js"></script>
+<script src="js/image.js"></script>
+<script src="js/reference.js"></script>
+<script src="js/generateur.js"></script>
+<script src="js/couleurs.js"></script>
+<script src="js/composition.js"></script>
+<script src="js/rendu.js"></script>
+<script src="js/export.js"></script>
+<script src="js/pdf.js"></script>
+<script src="js/prereglages.js"></script>
+<script src="js/interface.js"></script>
+</body>
+</html>
